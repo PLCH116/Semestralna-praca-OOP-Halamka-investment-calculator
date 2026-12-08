@@ -51,15 +51,21 @@ class FinancingOption:
             rates = [0.11, 0.2225, 0.2225, 0.2225, 0.2225]
         else:
             rates = [1.0 / self.years] * self.years
-        return [self.asset_price * r for r in rates]
+
+        depreciation = [self.asset_price * r for r in rates]
+        assert abs(sum(depreciation) - self.asset_price) < 1e-5, "Chyba odpisov: súčet odpisov sa nerovná cene majetku."
+        return depreciation
 
     def calculate_cash_flows(self):
-        """Metóda prekrytá v dcérskych triedach (Polymorfizmus)."""
+        """Vypíše error v prípade zabudnutia implementácie výpočtu CF v dcérskych triedach"""
         raise NotImplementedError("Dcérska trieda musí implementovať výpočet cash flow.")
 
     def calculate_npc(self):
         """Vypočíta Čistý diskontovaný náklad (Net Present Cost - NPC)."""
         outflows, tax_shields, terminal_values = self.calculate_cash_flows()
+        expected_len = self.years + 1
+        assert len(outflows) == len(tax_shields) == len(terminal_values) == expected_len, "Nekonzistentná dĺžka cash flow."
+
         npc = 0.0
         net_cash_flows = []
 
@@ -130,6 +136,7 @@ class LoanOption(FinancingOption):
             outflows[t] = annual_pmt
             tax_shields[t] = (depreciation[t - 1] + interest) * self.tax_rate
 
+        assert abs(balance) < 1e-4, "Úver musí byť po poslednej splátke úplne splatený."
         terminal_values[self.years] = self.residual_value
         return outflows, tax_shields, terminal_values
 
@@ -242,7 +249,7 @@ class InvestmentEvaluator:
     def plot_dashboard(self):
         """Vytvorí manažérsky dashboard so 4 grafmi (2x2 grid)."""
         fig, axs = plt.subplots(2, 2, figsize=(14, 9))
-        fig.suptitle(f"Manažérsky Dashboard: Analýza nákupu vozidla ({self.asset_price:,.0f} CZK)\nKontext: KLIMAKOM, s.r.o.", 
+        fig.suptitle(f"Manažérsky Dashboard: Analýza nákupu vozidla ({self.asset_price:,.0f} CZK)\nKontext: KLIMAKOM, s.r.o.",
                      fontsize=14, fontweight='bold')
 
         names = [opt.name for opt in self.options]
@@ -301,7 +308,7 @@ class InvestmentEvaluator:
             axs[1, 0].text(bar.get_x() + bar.get_width()/2., h + 0.5, f"{h:.2f} %", ha='center', va='bottom', fontsize=9, fontweight='bold')
 
         # -----------------------------------------------------
-        # GRAF 4: Ročné daňové úspory (Daňový štít v rohoch 1 až n)
+        # GRAF 4: Ročné daňové úspory (Daňový štít v rokoch 1 až n)
         # -----------------------------------------------------
         years_1_n = list(range(1, self.years + 1))
         x = np.arange(len(years_1_n))
@@ -369,10 +376,65 @@ def parse_int_input(prompt_text: str, default_val: int) -> int:
 
 
 # ---------------------------------------------------------
-# 5. SPÚŠŤACÍ KÓD (Interaktívna časť)
+# 5. AUTOMATICKÉ TESTY FUNKČNOSTI
+# ---------------------------------------------------------
+def run_tests():
+    """Overí matematickú presnosť, OOP mechanizmy a validáciu vstupov."""
+    # 1. Test matematického invariantu pri 0 % diskonte (NPC = čistý nediskontovaný tok)
+    cash_zero_disc = CashOption(1000000, discount_rate=0.0, years=5, residual_val_pct=0.30)
+    npc_zero, _, outflows, shields, term = cash_zero_disc.calculate_npc()
+    expected_zero_npc = sum(outflows) - sum(shields) - sum(term)
+    assert abs(npc_zero - expected_zero_npc) < 1e-5, "Pri 0 % diskonte sa NPC musí rovnať súčtu čistých tokov."
+
+    # 2. Test referenčného príkladu z dokumentácie (2 099 000 CZK, bazálne parametre)
+    ev = InvestmentEvaluator(2099000, discount_rate=0.08, interest_rate=0.065, years=5, residual_val_pct=0.30)
+    npcs = {opt.name: opt.calculate_npc()[0] for opt in ev.options}
+    assert abs(npcs["Nákup za hotové"] - 1324764.25) < 0.1, "Nesprávne NPC pre Nákup za hotové."
+    assert abs(npcs["Bankový / VWFS úver"] - 1198987.66) < 0.1, "Nesprávne NPC pre Bankový úver."
+    assert abs(npcs["Operatívny leasing"] - 1343643.00) < 0.1, "Nesprávne NPC pre Operatívny leasing."
+    assert npcs["Bankový / VWFS úver"] < npcs["Nákup za hotové"], "Úver musí byť v bazálnom scenári výhodnejší ako hotovosť."
+
+    # 3. Test OOP dedičnosti a magickej metódy __eq__
+    assert CashOption(850000) == CashOption(850000), "Dva identické varianty sa musia rovnať."
+    assert CashOption(850000) != LoanOption(850000), "Odlišné formy financovania sa nesmú rovnať."
+    for opt in ev.options:
+        assert isinstance(opt, FinancingOption), "Každý variant musí dediť z bázovej triedy FinancingOption."
+
+    # 4. Negatívne testy – overenie vyhadzovania vlastných výnimiek pri chybných vstupoch
+    try:
+        CashOption(-50000)
+        assert False, "Záporná cena mala vyhodiť InvalidPriceError!"
+    except InvalidPriceError:
+        pass
+
+    try:
+        LoanOption(850000, interest_rate=0.15)
+        assert False, "Úrok 15 % mal vyhodiť InvalidInterestRateError!"
+    except InvalidInterestRateError:
+        pass
+
+    try:
+        OperativeLeasingOption(850000, years=7)
+        assert False, "Doba splácania 7 rokov mala vyhodiť InvalidYearsError!"
+    except InvalidYearsError:
+        pass
+
+    try:
+        CashOption(850000, discount_rate=-0.02)
+        assert False, "Záporný diskont mal vyhodiť InvalidRateError!"
+    except InvalidRateError:
+        pass
+
+    print("[OK] Všetky automatické testy (asserty) prebehli úspešne.\n")
+
+
+# ---------------------------------------------------------
+# 6. SPÚŠŤACÍ KÓD (Interaktívna časť)
 # ---------------------------------------------------------
 if __name__ == "__main__":
-    print("--- INŽINIERKA EKONÓMIA KALKULÁTOR ---")
+    run_tests()
+
+    print("--- INŽINIERSKA EKONÓMIA KALKULÁTOR ---")
     print("Obstarávacia cena je povinná. Pri ostatných položkách stlačte Enter pre použitie prednastavenej hodnoty.\n")
 
     try:
