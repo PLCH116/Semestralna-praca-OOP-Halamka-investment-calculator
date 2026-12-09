@@ -180,7 +180,7 @@ class OperativeLeasingOption(FinancingOption):
 
 
 # ---------------------------------------------------------
-# 4. Vyhodnotenie modelu
+# 4. Vyhodnotenie modelu)
 # ---------------------------------------------------------
 class InvestmentEvaluator:
     def __init__(self, asset_price: float, discount_rate: float = 0.08, interest_rate: float = 0.065, years: int = 5, residual_val_pct: float = 0.30):
@@ -335,7 +335,7 @@ class InvestmentEvaluator:
 # POMOCNÉ FUNKCIE PRE VALIDÁCIU VSTUPOV
 # ---------------------------------------------------------
 def parse_mandatory_price(prompt_text: str) -> float:
-    val_str = input(prompt_text).strip()
+    val_str = input(prompt_text).strip().replace(",", ".")
     if not val_str:
         raise InvalidPriceError()
     val = float(val_str)
@@ -345,7 +345,7 @@ def parse_mandatory_price(prompt_text: str) -> float:
 
 
 def parse_percent_input(prompt_text: str, default_val: float, is_interest: bool = False) -> float:
-    val_str = input(prompt_text).strip().replace("%", "")
+    val_str = input(prompt_text).strip().replace("%", "").replace(",", ".")
     if not val_str:
         val = default_val
     else:
@@ -375,8 +375,19 @@ def parse_int_input(prompt_text: str, default_val: int) -> int:
     return val
 
 
+def prompt_until_valid(parser_func, prompt_text: str, *args, **kwargs):
+    """Opakuje požiadavku na zadanie vstupu, kým používateľ nezadá platnú hodnotu."""
+    while True:
+        try:
+            return parser_func(prompt_text, *args, **kwargs)
+        except (InvalidPriceError, InvalidInterestRateError, InvalidRateError, InvalidYearsError) as e:
+            print(f"  [!] Chyba vstupu: {e} Skúste to prosím znova.\n")
+        except ValueError:
+            print("  [!] Chyba: Zadaná hodnota musí byť platné číslo! Skúste to prosím znova.\n")
+
+
 # ---------------------------------------------------------
-# 5. AUTOMATICKÉ TESTY FUNKČNOSTI
+# 5. AUTOMATICKÉ TESTY FUNKČNOSTI (Assert Unit Tests)
 # ---------------------------------------------------------
 def run_tests():
     """Overí matematickú presnosť, OOP mechanizmy a validáciu vstupov."""
@@ -439,19 +450,19 @@ if __name__ == "__main__":
 
     try:
         # 1. Obstarávacia cena (POVINNÁ)
-        price = parse_mandatory_price("1. Zadajte obstarávaciu cenu vozidla/stroja v CZK (POVINNÉ, napr. 850000): ")
+        price = prompt_until_valid(parse_mandatory_price, "1. Zadajte obstarávaciu cenu vozidla/stroja v CZK (POVINNÉ, napr. 850000): ")
 
         # 2. Diskontná sadzba (VOLITEĽNÁ)
-        discount_rate = parse_percent_input("2. Diskontná sadzba podniku [východisková: 8%]: ", 0.08)
+        discount_rate = prompt_until_valid(parse_percent_input, "2. Diskontná sadzba podniku [východisková: 8%]: ", 0.08)
 
         # 3. Úroková sadzba (VOLITEĽNÁ - reštrikcia 4% až 12%)
-        interest_rate = parse_percent_input("3. Úroková sadzba úveru/leasingu (4% - 12%) [východisková: 6.5%]: ", 0.065, is_interest=True)
+        interest_rate = prompt_until_valid(parse_percent_input, "3. Úroková sadzba úveru/leasingu (4% - 12%) [východisková: 6.5%]: ", 0.065, is_interest=True)
 
         # 4. Dĺžka splácania (VOLITEĽNÁ - reštrikcia max. 6 rokov)
-        years = parse_int_input("4. Dĺžka splácania v rokoch (1 - 6 rokov) [východisková: 5]: ", 5)
+        years = prompt_until_valid(parse_int_input, "4. Dĺžka splácania v rokoch (1 - 6 rokov) [východisková: 5]: ", 5)
 
         # 5. Zostatková hodnota (VOLITEĽNÁ)
-        residual_pct = parse_percent_input("5. Zostatková trhová hodnota auta (%) [východisková: 30%]: ", 0.30)
+        residual_pct = prompt_until_valid(parse_percent_input, "5. Zostatková trhová hodnota auta (%) [východisková: 30%]: ", 0.30)
 
         # Vyhodnotenie investície
         evaluator = InvestmentEvaluator(
@@ -465,13 +476,5 @@ if __name__ == "__main__":
         evaluator.print_summary()
         evaluator.plot_dashboard()
 
-    except InvalidPriceError as e:
-        print(f"\nChyba vstupu: {e}")
-    except InvalidInterestRateError as e:
-        print(f"\nChyba vstupu: {e}")
-    except InvalidRateError as e:
-        print(f"\nChyba vstupu: {e}")
-    except InvalidYearsError as e:
-        print(f"\nChyba vstupu: {e}")
-    except ValueError:
-        print("\nChyba: Zadaná hodnota musí byť platné číslo!")
+    except KeyboardInterrupt:
+        print("\nProgram bol ukončený používateľom.")
